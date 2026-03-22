@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Melodic Math Composer - Pro Realistic Snare</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script src="https://unpkg.com/@tonejs/midi"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+        body { font-family: 'JetBrains+Mono', monospace; }
+        .piano-gradient { background: linear-gradient(135deg, #0f0f0f 0%, #1a1a1a 100%); }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col items-center p-4">
+
+    <div class="max-w-2xl w-full mt-10 p-8 rounded-3xl piano-gradient border border-zinc-800 shadow-2xl">
+        <header class="mb-8 text-center">
+            <div class="inline-block px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[10px] font-bold mb-2 tracking-widest">
+                94 BPM • ULTRA REALISTIC SNARE • C MINOR
+            </div>
+            <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-amber-200 to-amber-500">
+                Math Composer Pro
+            </h1>
+            <p class="text-zinc-400 text-sm mt-2 uppercase tracking-widest">Síntesis Multicapa Avanzada</p>
+        </header>
+
+        <div class="grid grid-cols-1 gap-6">
+            <div id="stats" class="bg-black/40 p-4 rounded-xl border border-white/5 text-xs space-y-2 hidden">
+                <p id="stat-bpm" class="text-amber-500 font-bold">TEMPO: 94 BPM</p>
+                <p id="stat-prog" class="text-zinc-300 italic">Progresión: --</p>
+                <p id="stat-pattern" class="text-zinc-400">Snare: Impacto (Crack) + Cuerpo + Bordona (Pink Noise)</p>
+            </div>
+
+            <div class="flex flex-col gap-4">
+                <button id="btn-generate" class="w-full py-4 bg-amber-700 hover:bg-amber-600 text-white font-bold rounded-xl transition-all active:scale-95 shadow-lg shadow-amber-900/20">
+                    GENERAR Y REPRODUCIR
+                </button>
+                
+                <div class="flex gap-2">
+                    <button id="btn-stop" class="flex-1 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl font-medium disabled:opacity-50" disabled>
+                        DETENER
+                    </button>
+                    <button id="btn-download" class="flex-1 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl font-medium disabled:opacity-50" disabled>
+                        DESCARGAR (.MID)
+                    </button>
+                </div>
+            </div>
+
+            <div class="h-20 flex items-end justify-center gap-1 bg-black/20 rounded-xl p-4 overflow-hidden border border-zinc-800">
+                <div id="v-1" class="w-4 bg-amber-600 rounded-t h-2 transition-all duration-300"></div>
+                <div id="v-2" class="w-4 bg-amber-500 rounded-t h-2 transition-all duration-300"></div>
+                <div id="v-3" class="w-4 bg-amber-400 rounded-t h-2 transition-all duration-300"></div>
+                <div id="v-4" class="w-4 bg-white/40 rounded-t h-2 transition-all duration-300"></div>
+                <div id="v-5" class="w-4 bg-amber-500 rounded-t h-2 transition-all duration-300"></div>
+                <div id="v-6" class="w-4 bg-amber-400 rounded-t h-2 transition-all duration-300"></div>
+            </div>
+        </div>
+
+        <footer class="mt-8 text-[10px] text-zinc-600 text-center uppercase tracking-tighter">
+            Layered Percussion Engine • 94 BPM Strict
+        </footer>
+    </div>
+
+    <script>
+        const TARGET_BPM = 94;
+        const ESCALA_EXT = ['C3', 'D3', 'Eb3', 'F3', 'G3', 'Ab3', 'B3', 'C4', 'D4', 'Eb4', 'F4', 'G4', 'Ab4', 'B4', 'C5'];
+
+        const CHORDS_POOL = [
+            { name: 'i (Cm)', notes: ['C3', 'Eb3', 'G3'] },
+            { name: 'ii° (Ddim)', notes: ['D3', 'F3', 'Ab3'] },
+            { name: 'III+ (Ebaug)', notes: ['Eb3', 'G3', 'B3'] },
+            { name: 'iv (Fm)', notes: ['F3', 'Ab3', 'C4'] },
+            { name: 'V (G)', notes: ['G3', 'B3', 'D4'] },
+            { name: 'VI (Ab)', notes: ['Ab3', 'C4', 'Eb4'] }
+        ];
+
+        // --- Instrumentos Melódicos ---
+        const leadSynth = new Tone.FMSynth({
+            modulationIndex: 12,
+            envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.8 },
+            modulation: { type: "square" },
+            modulationEnvelope: { attack: 0.01, decay: 0.1, sustain: 0.2, release: 0.5 }
+        }).toDestination();
+
+        const chordSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "sine" },
+            envelope: { attack: 0.2, decay: 0.1, sustain: 1, release: 1 }
+        }).toDestination();
+
+        // --- Batería Realista ---
+        const drumKick = new Tone.MembraneSynth({
+            pitchDecay: 0.05, octaves: 4, oscillator: { type: "sine" }
+        }).toDestination();
+
+        // --- SNARE MULTICAPA MEJORADO ---
+        // 1. Capa de Ruido (Bordona) - Usamos Pink Noise para mayor naturalidad
+        const snareNoise = new Tone.NoiseSynth({
+            noise: { type: "pink" },
+            envelope: { attack: 0.001, decay: 0.15, sustain: 0 }
+        }).connect(new Tone.Filter({ frequency: 3000, type: "highpass" }).toDestination());
+
+        // 2. Capa de Impacto (Crack) - Un ataque muy rápido
+        const snareImpact = new Tone.Synth({
+            oscillator: { type: "sine" },
+            envelope: { attack: 0.001, decay: 0.05, sustain: 0 }
+        }).toDestination();
+
+        // 3. Capa de Cuerpo (Tone) - Resonancia del parche
+        const snareBody = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.005, decay: 0.08, sustain: 0 }
+        }).toDestination();
+
+        const drumHiHat = new Tone.NoiseSynth({
+            noise: { type: "white" },
+            envelope: { attack: 0.001, decay: 0.04, sustain: 0 }
+        }).toDestination();
+
+        // Reverb y Compresión suave
+        const reverb = new Tone.Reverb({ decay: 1.5, wet: 0.2 }).toDestination();
+        const compressor = new Tone.Compressor(-24, 3).toDestination();
+
+        [leadSynth, chordSynth, snareNoise, snareImpact, snareBody].forEach(inst => inst.connect(compressor));
+        [leadSynth, snareNoise, snareImpact, snareBody].forEach(inst => inst.connect(reverb));
+
+        leadSynth.volume.value = -8;
+        chordSynth.volume.value = -24;
+        drumKick.volume.value = -4;
+        snareNoise.volume.value = -10;
+        snareImpact.volume.value = -12;
+        snareBody.volume.value = -16;
+        drumHiHat.volume.value = -22;
+
+        let currentMidiBinary = null;
+
+        async function createComposition() {
+            await Tone.start();
+            Tone.Transport.stop();
+            Tone.Transport.cancel();
+            
+            Tone.Transport.bpm.value = TARGET_BPM;
+
+            const midi = new Midi();
+            midi.header.setTempo(TARGET_BPM);
+            midi.header.timeSignature = [4, 4];
+            midi.header.name = "94 BPM PRO SNARE";
+
+            const melodyTrack = midi.addTrack();
+            melodyTrack.name = "CLAVECIN";
+            const chordTrack = midi.addTrack();
+            chordTrack.name = "STRINGS";
+            const drumTrack = midi.addTrack();
+            drumTrack.name = "DRUMS";
+
+            const secPerBeat = 60 / TARGET_BPM;
+            let originalData = [];
+            let progressionNames = [];
+
+            // 4 compases base
+            for (let m = 0; m < 4; m++) {
+                const randomChord = CHORDS_POOL[Math.floor(Math.random() * CHORDS_POOL.length)];
+                progressionNames.push(randomChord.name);
+                
+                let measureMelody = [];
+                let melOffset = 0;
+                while (melOffset < 4) {
+                    const dur = [0.25, 0.5, 0.5, 1][Math.floor(Math.random() * 4)];
+                    if (melOffset + dur <= 4) {
+                        measureMelody.push({
+                            pitch: ESCALA_EXT[Math.floor(Math.random() * ESCALA_EXT.length)],
+                            offset: melOffset,
+                            dur: dur,
+                            velocity: 0.6 + Math.random() * 0.3
+                        });
+                        melOffset += dur;
+                    } else { melOffset = 4; }
+                }
+                originalData.push({ chord: randomChord, melody: measureMelody });
+            }
+
+            // Loop x2 (8 compases)
+            for (let loop = 0; loop < 2; loop++) {
+                for (let m = 0; m < 4; m++) {
+                    const measureIdx = (loop * 4) + m;
+                    const measureStart = measureIdx * 4 * secPerBeat;
+                    const data = originalData[m];
+
+                    for (let b = 0; b < 4; b++) {
+                        const beatTime = measureStart + b * secPerBeat;
+                        const vDrum = 0.85 + Math.random() * 0.15; // Humanización
+
+                        // Kick (1 y 3)
+                        if (b === 0 || b === 2) {
+                            Tone.Transport.schedule(time => drumKick.triggerAttackRelease("C1", "16n", time, vDrum), beatTime);
+                            drumTrack.addNote({ midi: 36, time: beatTime, duration: 0.1, velocity: vDrum });
+                        }
+                        
+                        // Snare PRO (2 y 4)
+                        if (b === 1 || b === 3) {
+                            Tone.Transport.schedule(time => {
+                                // Disparo simultáneo de capas
+                                snareNoise.triggerAttackRelease("16n", time, vDrum);
+                                snareImpact.triggerAttackRelease("A4", "32n", time, vDrum * 0.8);
+                                snareBody.triggerAttackRelease("G2", "16n", time, vDrum * 0.6);
+                            }, beatTime);
+                            drumTrack.addNote({ midi: 38, time: beatTime, duration: 0.1, velocity: vDrum });
+                        }
+
+                        // Hi-Hats
+                        for (let off = 0; off < 2; off++) {
+                            const hatTime = beatTime + (off * 0.5 * secPerBeat);
+                            const vHat = 0.3 + Math.random() * 0.4;
+                            Tone.Transport.schedule(time => drumHiHat.triggerAttackRelease("32n", time, vHat), hatTime);
+                            drumTrack.addNote({ midi: 42, time: hatTime, duration: 0.05, velocity: vHat });
+                        }
+                    }
+
+                    // Chords
+                    const chordDur = 4 * secPerBeat;
+                    Tone.Transport.schedule(time => chordSynth.triggerAttackRelease(data.chord.notes, "1n", time), measureStart);
+                    data.chord.notes.forEach(n => {
+                        chordTrack.addNote({ name: n, time: measureStart, duration: chordDur, velocity: 0.4 });
+                    });
+
+                    // Melody
+                    data.melody.forEach(note => {
+                        const noteTime = measureStart + note.offset * secPerBeat;
+                        const noteDurSec = note.dur * secPerBeat;
+                        Tone.Transport.schedule(time => {
+                            leadSynth.triggerAttackRelease(note.pitch, "16n", time, note.velocity);
+                            animateVisualizer();
+                        }, noteTime);
+                        melodyTrack.addNote({ name: note.pitch, time: noteTime, duration: noteDurSec, velocity: note.velocity });
+                    });
+                }
+            }
+
+            currentMidiBinary = midi.toArray();
+            document.getElementById('stats').classList.remove('hidden');
+            document.getElementById('stat-prog').innerText = `Progresión: ${progressionNames.join(' → ')}`;
+            document.getElementById('btn-download').disabled = false;
+            document.getElementById('btn-stop').disabled = false;
+            Tone.Transport.start();
+        }
+
+        function animateVisualizer() {
+            for(let i=1; i<=6; i++) {
+                const el = document.getElementById(`v-${i}`);
+                if (!el) continue;
+                const h = Math.floor(Math.random() * 75) + 20;
+                el.style.height = `${h}%`;
+                setTimeout(() => el.style.height = '10%', 100);
+            }
+        }
+
+        document.getElementById('btn-generate').addEventListener('click', createComposition);
+        document.getElementById('btn-stop').addEventListener('click', () => {
+            Tone.Transport.stop();
+            document.getElementById('btn-stop').disabled = true;
+        });
+        document.getElementById('btn-download').addEventListener('click', () => {
+            if(currentMidiBinary) {
+                const blob = new Blob([currentMidiBinary], { type: "audio/midi" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "ultra_realistic_snare_94bpm.mid";
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+        });
+    </script>
+</body>
+</html>
